@@ -7,9 +7,16 @@ mkdir -p "$APP/Contents/MacOS"
 swiftc -O -swift-version 5 main.swift NowPlaying.swift Switcher.swift WindowActions.swift SelfTest.swift -o "$APP/Contents/MacOS/HexDock"
 strip -x "$APP/Contents/MacOS/HexDock"   # hata ayıklama sembollerini at (daha küçük dosya)
 cp Info.plist "$APP/Contents/Info.plist"
-# Kalıcı sertifika varsa onunla imzala (izinler her derlemede sıfırlanmaz), yoksa ad-hoc.
-if security find-identity -p codesigning | grep -q "HexDock Dev"; then ID="HexDock Dev"; else ID="-"; fi
-codesign --force --sign "$ID" "$APP"
+# Kalıcı yerel imza: bu Mac'te "Hex Dev" anahtar zinciri varsa onunla imzala (izinler her derlemede sıfırlanmaz).
+# Yoksa (ör. GitHub'dan indiren biri) ad-hoc imzayla devam eder.
+HEXKC="$HOME/Library/Application Support/HexSigning/hex-signing.keychain-db"
+if [[ -f "$HEXKC" ]]; then
+  security unlock-keychain -p "$(cat "$(dirname "$HEXKC")/keychain-password")" "$HEXKC"
+  SIGN=(--keychain "$HEXKC" --sign "Hex Dev")
+else
+  SIGN=(--sign -)
+fi
+codesign --force "${SIGN[@]}" "$APP"
 # Uygulamalar klasörüne kur
 pkill -x HexDock || true
 rm -rf /Applications/HexDock.app /Applications/DockPeek.app

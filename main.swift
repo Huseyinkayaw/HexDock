@@ -599,6 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         screenItem = item("Ekran kaydı", #selector(openScreen))
         menu.addItem(axItem)
         menu.addItem(screenItem)
+        menu.addItem(item("Otomasyon (Spotify / Müzik)", #selector(openAutomation)))
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem.sectionHeader(title: "Pencere önizlemesi"))
@@ -760,13 +761,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func openAX() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)   // uygulamayı listeye ekler
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        NSWorkspace.shared.open(privacyPane("Privacy_Accessibility"))
     }
     @objc func openScreen() {
         _ = CGRequestScreenCaptureAccess()        // uygulamayı listeye ekler
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        NSWorkspace.shared.open(privacyPane("Privacy_ScreenCapture"))
     }
+    @objc func openAutomation() { NSWorkspace.shared.open(privacyPane("Privacy_Automation")) }
     @objc func quit() { NSApp.terminate(nil) }
+}
+
+/// Sistem Ayarları → Gizlilik ve Güvenlik içindeki bir bölüm. macOS 13+ adresi (eski "com.apple.preference.security"
+/// adresi macOS 26/27'de Gizlilik sayfasını açmıyor).
+func privacyPane(_ anchor: String) -> URL {
+    URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)")!
 }
 
 MainActor.assumeIsolated {

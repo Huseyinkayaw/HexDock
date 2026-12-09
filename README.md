@@ -19,13 +19,13 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexDock.app
 ```
 
-SHA-256 of the DMG: `cffe207aeeafeca2656c7db8d31e00619c7a6582cd451032e690aacc28a7066e`
+SHA-256 of the DMG: `41807033523888475c6086b2cad0036b4c03924106daec012e602c3a19de3408`
 
 ## Features
 - Live window thumbnails above Dock icons; click to switch to a window
 - Shows minimized windows and windows on other desktops / full-screen spaces (games included); close, minimize, fill or full-screen right from the preview
 - **Window switcher** opened with a shortcut (custom shortcut supported) — also lets you switch away from full-screen games, like Alt+Tab on Windows
-- **Now playing** card with playback controls for Spotify and Music
+- **Now playing** card for Spotify and Music in the bottom-right corner, aligned with the Dock: previous / play-pause / next and a short volume line that sets the player's own volume
 - Appearance options such as distance from the Dock and zoom button
 
 **Window switcher:**
@@ -43,7 +43,7 @@ Requirements: macOS 26+, Xcode Command Line Tools.
 ```bash
 ./build.sh   # build and install as /Applications/HexDock.app
 ```
-Needs **Accessibility** and **Screen Recording** permissions (menu bar icon → Permissions).
+Needs **Accessibility** and **Screen Recording** permissions; the now-playing card also asks for **Automation** so it can control Spotify/Music directly and set their volume (menu bar icon → Permissions).
 
 ---
 
@@ -61,13 +61,13 @@ Dock ikonlarının üzerine gelince o uygulamanın **canlı pencere önizlemeler
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexDock.app`
 
-DMG SHA-256: `cffe207aeeafeca2656c7db8d31e00619c7a6582cd451032e690aacc28a7066e`
+DMG SHA-256: `41807033523888475c6086b2cad0036b4c03924106daec012e602c3a19de3408`
 
 **Özellikler**
 - Dock ikonu üzerinde canlı pencere küçük resimleri; tıklayarak pencereye geçiş
 - Küçültülmüş pencereleri ve diğer masaüstlerindeki / tam ekrandaki pencereleri (oyunlar dahil) de gösterir; önizlemeden kapatma, küçültme, doldurma, tam ekran
 - Kısayolla açılan **pencere değiştirici** (özel kısayol atanabilir); Windows'taki Alt+Tab gibi tam ekran oyunlardan da çıkmayı sağlar — görüntüsü yukarıda
-- Spotify ve Müzik için **şu an çalan** kartı ve oynatma kontrolleri
+- Spotify ve Müzik için sağ alt köşede, Dock ile hizalı **şu an çalan** kartı: önceki / oynat-duraklat / sonraki ve oynatıcının kendi sesini ayarlayan kısa bir ses çizgisi
 - Dock'a mesafe, büyütme düğmesi gibi görünüm ayarları
 
 **Gizlilik ve güvenlik**
@@ -75,4 +75,4 @@ DMG SHA-256: `cffe207aeeafeca2656c7db8d31e00619c7a6582cd451032e690aacc28a7066e`
 - Klavye dinleyici yalnızca pencere değiştirici kısayoluna tepki verir; tuş vuruşları kaydedilmez.
 - Ayrıntılı kayıt (log) varsayılan olarak kapalıdır.
 
-**Kaynaktan derleme:** macOS 26+ ve Xcode Command Line Tools gerekir. `./build.sh` derler ve `/Applications/HexDock.app` olarak kurar. **Erişilebilirlik** ve **Ekran Kaydı** izinleri gerekir (menü çubuğu simgesi → İzinler).
+**Kaynaktan derleme:** macOS 26+ ve Xcode Command Line Tools gerekir. `./build.sh` derler ve `/Applications/HexDock.app` olarak kurar. **Erişilebilirlik** ve **Ekran Kaydı** izinleri gerekir; şu an çalan kartının Spotify/Müzik'i doğrudan kontrol etmesi ve ses çizgisi için **Otomasyon** izni de istenir (menü çubuğu simgesi → İzinler).

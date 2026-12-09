@@ -42,6 +42,10 @@ final class NowPlayingModel: ObservableObject {
     @Published var playing = false
     @Published var art: NSImage?
     @Published var height: CGFloat = 60
+    /// Dock'taki simge boyutu (com.apple.dock tilesize) — kapak/simge bununla birebir aynı.
+    @Published var iconSize: CGFloat = 42
+    /// Oynatıcının ses düzeyi, 0...1
+    @Published var volume: Double = 0.5
     @Published var playerName = "Spotify"
     @Published var appIcon: NSImage?
     var artURL = ""
@@ -51,73 +55,144 @@ struct NowPlayingView: View {
     @ObservedObject var model: NowPlayingModel
     let send: (String) -> Void
     let openApp: () -> Void
+    let setVolume: (Double) -> Void
 
     var body: some View {
-        // Kapak, Dock ikonlarıyla aynı oranda: yüksekliğin ~%70'i.
-        let artSize = (model.height * 0.70).rounded()
+        // Ölçüler Dock'tan türetilir: simge = Dock simge boyutu, kenar boşluğu = simgenin üst/alt boşluğu.
+        // Böylece sol, üst, alt ve sağ boşluklar eşit olur.
+        let artSize = min(model.iconSize, model.height - 4).rounded()
         let inset = ((model.height - artSize) / 2).rounded()
         HStack(spacing: 10) {
-            Group {
-                if let art = model.art {
-                    Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                } else if let icon = model.appIcon {
-                    Image(nsImage: icon).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                        .padding(4)
-                        .background(Color.primary.opacity(0.06))
-                } else {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.primary.opacity(0.06))
-                }
-            }
-            .frame(width: artSize, height: artSize)
-            .clipShape(RoundedRectangle(cornerRadius: artSize * 0.22, style: .continuous))
-            .onTapGesture(perform: openApp)
+            artwork(size: artSize)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.title.isEmpty ? model.playerName : model.title)
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
                 if !model.artist.isEmpty {
                     Text(model.artist)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
             }
+            .lineLimit(1)
+            .truncationMode(.tail)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: openApp)
 
-            HStack(spacing: 0) {
-                MediaButton(symbol: "backward.fill") { send("previous track") }
-                MediaButton(symbol: model.playing ? "pause.fill" : "play.fill") { send("playpause") }
-                MediaButton(symbol: "forward.fill") { send("next track") }
+            // Denetim Merkezi düzeni: oynat/duraklat ortada ve daha büyük, ses çizgisi altında ortalı.
+            VStack(spacing: 2) {
+                HStack(spacing: 2) {
+                    MediaButton(symbol: "backward.fill", size: 11, box: 24, help: "Önceki") { send("previous track") }
+                    MediaButton(symbol: model.playing ? "pause.fill" : "play.fill", size: 15, box: 28,
+                                help: model.playing ? "Duraklat" : "Oynat") { send("playpause") }
+                    MediaButton(symbol: "forward.fill", size: 11, box: 24, help: "Sonraki") { send("next track") }
+                }
+                // Ses çizgisi, önceki ve sonraki simgelerinin dış kenarları arasında tam hizalı.
+                VolumeLine(value: model.volume, onChange: setVolume)
+                    .frame(width: 24 + 2 + 28 + 2 + 24 - 2 * MediaButton.edgeSlack)
             }
         }
+        // GÖRÜNEN boşluklar eşit olsun: macOS uygulama simgelerinin çevresinde ~%10 şeffaf pay var,
+        // butonların da kutusu simgesinden geniş. İkisini hesaba katıp sağ dolguyu ayarlıyoruz.
         .padding(.leading, inset)
-        .padding(.trailing, inset - 4)
+        .padding(.trailing, max(0, inset + Self.iconClearMargin(artSize) - MediaButton.edgeSlack))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// macOS uygulama simgesinin şeffaf kenar payı (simge çizimi 1024'lük alanın ~824'ünü kaplar).
+    static func iconClearMargin(_ size: CGFloat) -> CGFloat { (size * 100 / 1024).rounded() }
+
+    @ViewBuilder func artwork(size: CGFloat) -> some View {
+        Group {
+            if let art = model.art {
+                Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(width: size, height: size)
+                    // Kapak görseli Dock simgesi gibi yuvarlatılır (macOS simge köşe oranı ~%22,5).
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+            } else if let icon = model.appIcon {
+                // Dock'taki gibi: uygulama simgesi kendi şekliyle, arka plansız.
+                Image(nsImage: icon).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.primary.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+            }
+        }
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: openApp)
+        .help("\(model.playerName) uygulamasını aç")
     }
 }
 
+/// Kısa, ince ses çizgisi: tıkla ya da sürükle. Üzerine gelince kalınlaşır (macOS kaydırıcıları gibi).
+struct VolumeLine: View {
+    let value: Double
+    let onChange: (Double) -> Void
+    private let hoverState = State(initialValue: false)
+    private var hover: Bool { hoverState.wrappedValue }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let thick: CGFloat = hover ? 6 : 4
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.22))
+                Capsule().fill(Color.primary.opacity(hover ? 0.95 : 0.8))
+                    .frame(width: max(thick, w * value))
+            }
+            .frame(height: thick)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+                onChange(min(1, max(0, g.location.x / w)))
+            })
+            .onHover { hoverState.wrappedValue = $0 }
+            .animation(.easeOut(duration: 0.15), value: hover)
+        }
+        .frame(height: 10)
+        .help("Ses: %\(Int((value * 100).rounded()))")
+    }
+}
+
+/// macOS tarzı ikon butonu: sakin hâlde yalnızca simge; üzerine gelince yuvarlak hafif zemin, basınca küçülür.
 struct MediaButton: View {
     let symbol: String
+    let size: CGFloat
+    let box: CGFloat
+    let help: String
     let action: () -> Void
     private let hoverState = State(initialValue: false)
+    /// İleri/geri simgesinin (11 pt) 24 pt kutusunun kenarına olan ölçülmüş boşluğu — hizalama bununla yapılır.
+    static let edgeSlack: CGFloat = 3.5
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13))
-                .foregroundStyle(hoverState.wrappedValue ? Color.primary : Color.primary.opacity(0.75))
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
+                .font(.system(size: size, weight: .semibold))
+                .frame(width: box, height: box)
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MediaButtonStyle(hover: hoverState.wrappedValue))
         .onHover { hoverState.wrappedValue = $0 }
+        .help(help)
+    }
+}
+
+struct MediaButtonStyle: ButtonStyle {
+    let hover: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color.primary.opacity(hover || configuration.isPressed ? 1 : 0.8))
+            .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.16 : (hover ? 0.09 : 0))))
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.15), value: hover)
     }
 }
 
@@ -141,9 +216,12 @@ final class NowPlayingController {
 
     // Canlı ayarlanabilir değerler (yeniden derlemeden):  defaults write local.hexdock <anahtar> <değer>
     var d: UserDefaults { .standard }
-    var widgetWidth: CGFloat { CGFloat(d.object(forKey: "npWidth") as? Double ?? 250) }
+    var widgetWidth: CGFloat { CGFloat(d.object(forKey: "npWidth") as? Double ?? 260) }
     var cornerRadius: CGFloat? { (d.object(forKey: "npRadius") as? Double).map { CGFloat($0) } }
-    var offsetY: CGFloat { CGFloat(d.double(forKey: "npOffsetY")) }
+    /// macOS'un bildirdiği Dock alanı (AX) görünen camdan 5 pt yukarıda başlıyor; kutu camla birebir hizalansın diye
+    /// varsayılan düzeltme -5. Ekran görüntüsünden ölçüldü: AX alt boşluğu 11 pt, camın alt boşluğu 6 pt.
+    /// Gerekirse elle:  defaults write local.hexdock npOffsetY -float -5
+    var offsetY: CGFloat { CGFloat(d.object(forKey: "npOffsetY") as? Double ?? -5) }
     var extraHeight: CGFloat { CGFloat(d.double(forKey: "npExtraHeight")) }
 
     init() {
@@ -158,8 +236,10 @@ final class NowPlayingController {
 
         var sendRef: (String) -> Void = { _ in }
         var openRef: () -> Void = {}
+        var volRef: (Double) -> Void = { _ in }
         let host = ClickThroughHostingView(rootView: NowPlayingView(model: model,
-                                                                  send: { sendRef($0) }, openApp: { openRef() }))
+                                                                  send: { sendRef($0) }, openApp: { openRef() },
+                                                                  setVolume: { volRef($0) }))
 
         // macOS'un kendi "Liquid Glass" malzemesi — Dock ile aynı.
         let g = NSGlassEffectView()
@@ -182,6 +262,7 @@ final class NowPlayingController {
 
         sendRef = { [weak self] cmd in self?.command(cmd) }
         openRef = { [weak self] in self?.openPlayer() }
+        volRef = { [weak self] v in self?.setVolume(v) }
     }
 
     // MARK: Oynatıcılar — Spotify ve Apple Music
@@ -245,7 +326,7 @@ final class NowPlayingController {
         var err: NSDictionary?
         let result = NSAppleScript(source: "tell application id \"\(player.rawValue)\"\n\(body)\nend tell")?
             .executeAndReturnError(&err)
-        if let err, debugLogging { dlog("applescript error (\(player.name)): \(err)") }
+        if let err, debugLogging { dlog("applescript error (\(player.name)): \(err[NSAppleScript.errorNumber] ?? "?") \(err[NSAppleScript.errorMessage] ?? "")") }
         return result
     }
 
@@ -255,13 +336,100 @@ final class NowPlayingController {
     }
 
     func command(_ cmd: String) {
-        runScript(cmd)
+        let player = active
+        let status = Self.automationStatus(player, ask: false)   // sormadan, anında döner
+        if debugLogging { dlog("buton: \(cmd) → \(player.name), otomasyon=\(status)") }
         if cmd == "playpause" { model.playing.toggle() }   // anında tepki; bildirim gelince doğrulanır
+        if status == noErr {
+            // İzin var: komut doğrudan doğru oynatıcıya gider.
+            runScript(cmd, on: player)
+        } else {
+            // İzin yok/henüz sorulmadı: klavyedeki medya tuşlarını taklit et (izin gerektirmez).
+            switch cmd {
+            case "playpause": Self.mediaKey(16)        // NX_KEYTYPE_PLAY
+            case "next track": Self.mediaKey(17)       // NX_KEYTYPE_NEXT
+            case "previous track": Self.mediaKey(18)   // NX_KEYTYPE_PREVIOUS
+            default: break
+            }
+            // İzin henüz sorulmadıysa bir kez sor; pencere arka planda beklerse arayüz kilitlenmez.
+            if status == OSStatus(errAEEventWouldRequireUserConsent), !askedAutomation {
+                askedAutomation = true
+                DispatchQueue.global(qos: .utility).async {
+                    let r = Self.automationStatus(player, ask: true)
+                    if debugLogging { dlog("otomasyon izni cevabı (\(player.name)): \(r)") }
+                }
+            }
+        }
+    }
+    var askedAutomation = false
+
+    /// Klavyedeki oynat/ileri/geri tuşu basıp bırakma olayı gönderir.
+    static func mediaKey(_ key: Int32) {
+        for down in [true, false] {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+            let data1 = Int((key << 16) | ((down ? 0xa : 0xb) << 8))
+            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0,
+                               windowNumber: 0, context: nil, subtype: 8, data1: data1, data2: -1)?
+                .cgEvent?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Oynatıcıyı denetleme (Apple Events) izni. ask=true ise gerekirse macOS izin penceresini gösterir.
+    nonisolated static func automationStatus(_ player: Player, ask: Bool) -> OSStatus {
+        let target = NSAppleEventDescriptor(bundleIdentifier: player.rawValue)
+        guard let desc = target.aeDesc else { return OSStatus(procNotFound) }
+        return AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask)
+    }
+
+    /// Ses çizgisi oynatıcının (Spotify / Müzik) KENDİ sesini ayarlar — sistem sesine dokunmaz.
+    /// Sürüklerken en fazla ~12 komut/sn gönderilir; bırakıldığı andaki son değer her zaman uygulanır.
+    var pendingVolume: Double?
+    var volumeWork: DispatchWorkItem?
+    var lastVolumeSend = Date.distantPast
+    var lastVolumeRead = Date.distantPast
+    var volumeEditedAt = Date.distantPast
+
+    func setVolume(_ v: Double) {
+        model.volume = v
+        volumeEditedAt = Date()
+        let status = Self.automationStatus(active, ask: false)
+        guard status == noErr else {
+            if debugLogging { dlog("ses: otomasyon izni yok (\(active.name)): \(status)") }
+            if !askedAutomation {
+                askedAutomation = true
+                NSWorkspace.shared.open(privacyPane("Privacy_Automation"))
+            }
+            return
+        }
+        pendingVolume = v
+        volumeWork?.cancel()
+        let wait = max(0, 0.08 - Date().timeIntervalSince(lastVolumeSend))
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let v = self.pendingVolume else { return }
+                self.pendingVolume = nil
+                self.lastVolumeSend = Date()
+                self.runScript("set sound volume to \(Int((v * 100).rounded()))")
+            }
+        }
+        volumeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// Oynatıcının sesini okur. Spotify'dan değiştirilirse çizgi de güncellensin diye en fazla 2 sn'de bir;
+    /// kullanıcı çizgiyi sürüklerken okumaz (değer geri zıplamasın).
+    func refreshVolume(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastVolumeRead) > 2, now.timeIntervalSince(volumeEditedAt) > 1.5,
+              Self.automationStatus(active, ask: false) == noErr else { return }
+        lastVolumeRead = now
+        if let s = runScript("return sound volume as string"), let n = Double(s) { model.volume = n / 100 }
     }
 
     func refreshFromScript() {
         model.playerName = active.name
         model.appIcon = active.app?.icon
+        refreshVolume(force: true)
         guard let out = runScript("""
             if player state is stopped then return ""
             return (name of current track) & "\\n" & (artist of current track) & "\\n" & (player state as string)
@@ -343,12 +511,12 @@ final class NowPlayingController {
         let bottomGap = (d.object(forKey: "npRightMargin") as? Double).map { CGFloat($0) }
             ?? max(0, dock.minY + offsetY - sf.minY)
         let y = dock.minY + offsetY - extraHeight / 2
-        // Konum: varsayılan olarak Dock'un hemen sağı. "right" ise ekranın en sağı.
-        //   defaults write local.hexdock npAnchor right   |   defaults write local.hexdock npGap 8
+        // Konum: varsayılan olarak ekranın en sağı; sağ boşluk = Dock'un alt boşluğu, alt kenar Dock ile aynı hizada.
+        // Dock'un hemen yanına almak için:  defaults write local.hexdock npAnchor dock   |   npGap 8
         let gap = CGFloat(d.object(forKey: "npGap") as? Double ?? 8)
-        let x = d.string(forKey: "npAnchor") == "right"
-            ? sf.maxX - widgetWidth - bottomGap
-            : dock.maxX + gap
+        let x = d.string(forKey: "npAnchor") == "dock"
+            ? dock.maxX + gap
+            : sf.maxX - widgetWidth - bottomGap
         // Ekrana sığmıyorsa gösterme.
         guard x + widgetWidth <= sf.maxX - 4, x >= dock.maxX + 4 else {
             if panel.isVisible { panel.orderOut(nil) }
@@ -356,6 +524,9 @@ final class NowPlayingController {
         }
         let frame = NSRect(x: x, y: y, width: widgetWidth, height: h).integral
         if model.height != frame.height { model.height = frame.height }
+        let tile = CGFloat(UserDefaults(suiteName: "com.apple.dock")?.double(forKey: "tilesize") ?? 0)
+        let icon = tile > 0 ? tile : (frame.height * 0.75).rounded()
+        if model.iconSize != icon { model.iconSize = icon }
         // Dock'un köşe yarıçapı: yüksekliğe orantılı (ayar ile değiştirilebilir).
         if let g = glass as? NSGlassEffectView {
             g.cornerRadius = cornerRadius ?? (frame.height * 0.30).rounded()
@@ -372,5 +543,6 @@ final class NowPlayingController {
             panel.orderFrontRegardless()
             refreshFromScript()
         }
+        refreshVolume()   // Spotify'ın kendi penceresinden değişen sesi çizgiye yansıt (2 sn'de bir)
     }
 }
