@@ -18,7 +18,8 @@ func dlog(_ s: String) {
     if let h = try? FileHandle(forWritingTo: logURL) {
         h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
     } else {
-        try? line.write(to: logURL, atomically: true, encoding: .utf8)
+        // Kayıt pencere başlıkları içerebilir: dosya yalnızca kullanıcıya açık (0600).
+        FileManager.default.createFile(atPath: logURL.path, contents: Data(line.utf8), attributes: [.posixPermissions: 0o600])
     }
 }
 

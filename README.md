@@ -19,7 +19,9 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexDock.app
 ```
 
-SHA-256 of the DMG: `41807033523888475c6086b2cad0036b4c03924106daec012e602c3a19de3408`
+SHA-256 of the DMG: `582c19fddda5a96e4030e1e205f6303acdde34d46fd894b8064de9c669efa145`
+
+Updates are signed with the same identity, so the permissions you granted stay in place after updating.
 
 ## Features
 - Live window thumbnails above Dock icons; click to switch to a window
@@ -61,7 +63,9 @@ Dock ikonlarının üzerine gelince o uygulamanın **canlı pencere önizlemeler
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexDock.app`
 
-DMG SHA-256: `41807033523888475c6086b2cad0036b4c03924106daec012e602c3a19de3408`
+DMG SHA-256: `582c19fddda5a96e4030e1e205f6303acdde34d46fd894b8064de9c669efa145`
+
+Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden sonra da korunur.
 
 **Özellikler**
 - Dock ikonu üzerinde canlı pencere küçük resimleri; tıklayarak pencereye geçiş

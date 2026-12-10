@@ -68,6 +68,15 @@ enum SelfTest {
             if ms > 150 { slow.append((name, ms)) }
 
             var notes: [String] = []
+            // Her pencerenin ayrıntısı (kopya/hayalet pencereleri bulmak için).
+            let cgAll = (CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+            for w in found {
+                let cg = cgAll.first { ($0[kCGWindowNumber as String] as? CGWindowID) == w.id }
+                let onS = (cg?[kCGWindowIsOnscreen as String] as? Bool) ?? false
+                let sub = w.ax.flatMap { axString($0, kAXSubroleAttribute) } ?? "AX yok"
+                let spaces = Spaces.of(w.id)
+                out("      #\(w.id) \"\(w.title)\" \(Int(w.size.width))×\(Int(w.size.height)) ekranda=\(onS) diğerMasaüstü=\(w.otherSpace) küçük=\(w.minimized) alt-rol=\(sub) masaüstü=\(spaces)")
+            }
             if !inDock { notes.append("Dock'ta bu yolla eşleşen öğe yok (Dock'tan önizleme açılmaz; Alt+Tab'da görünür)") }
             if noAX > 0 { notes.append("\(noAX) pencere Erişilebilirlik bilgisiz → küçült/yerleştir çalışmaz, × yalnızca son pencerede çıkar") }
             let other = found.filter(\.otherSpace).count
@@ -157,7 +166,7 @@ enum SelfTest {
         out(""); out(problems == 0 ? "SONUÇ: hata yok" : "SONUÇ: \(problems) hata")
         let text = lines.joined(separator: "\n") + "\n"
         let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/HexDock-selftest.txt")
-        try? text.write(to: url, atomically: true, encoding: .utf8)
+        FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600])
         print(text)
     }
 }

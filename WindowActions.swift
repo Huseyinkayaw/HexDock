@@ -12,12 +12,14 @@ enum WindowActions {
         let up = CGEvent(keyboardEventSource: src, virtualKey: key, keyDown: false)
         down?.flags = flags
         up?.flags = flags
+        if debugLogging { dlog("İŞLEM tuş gönder: kod=\(key) ⌘=\(flags.contains(.maskCommand)) → \(appName(pid))") }
         down?.postToPid(pid)
         up?.postToPid(pid)
     }
 
     /// Pencereyi öne getirir (gerekirse küçültmeden çıkarır, gizli uygulamayı gösterir).
     static func focus(_ win: AXUIElement, pid: pid_t) {
+        if debugLogging { dlog("İŞLEM öne getir (WindowActions) → \(appName(pid)) \"\(axString(win, kAXTitleAttribute) ?? "")\"") }
         guard let app = NSRunningApplication(processIdentifier: pid) else { return }
         // Öndeki uygulama ekranı ele geçirmiş bir tam ekran oyunsa (ör. League of Legends), başka pencere
         // onun üstüne çıkamaz. Windows'taki Alt+Tab gibi oyunu önce gizle (simge durumuna al), sonra geç.
@@ -49,6 +51,7 @@ enum WindowActions {
     /// Dönüş değeri: uygulamadan çıkıldıysa true.
     @discardableResult
     static func close(_ win: AXUIElement, id: CGWindowID, pid: pid_t, allowQuit: Bool) -> Bool {
+        if debugLogging { dlog("İŞLEM kapat #\(id) → \(appName(pid))") }
         let app = NSRunningApplication(processIdentifier: pid)
         // Son (ya da tek) pencereyse uygulamadan çık. Finder hariç: o hep açık kalmalı.
         // (Adobe gibi pencerelerini Erişilebilirlik'e bildirmeyen uygulamalarda da çalışır;
@@ -92,6 +95,7 @@ enum WindowActions {
 
     /// Yerleştir: pencereyi bulunduğu ekranın görünen alanına (menü çubuğu ve Dock hariç) oturtur.
     static func fill(_ win: AXUIElement, pid: pid_t) {
+        if debugLogging { dlog("İŞLEM ekrana yerleştir → \(appName(pid))") }
         if axBool(win, kAXMinimizedAttribute) { setMinimized(win, false) }
         guard let primary = NSScreen.screens.first else { return }
         let pos = axPoint(win, kAXPositionAttribute) ?? .zero
@@ -110,6 +114,7 @@ enum WindowActions {
 
     /// macOS'un gerçek tam ekranını açar/kapatır.
     static func toggleFullScreen(_ win: AXUIElement, pid: pid_t) {
+        if debugLogging { dlog("İŞLEM tam ekran aç/kapa → \(appName(pid))") }
         if axBool(win, kAXMinimizedAttribute) { setMinimized(win, false) }
         let isFull = axBool(win, "AXFullScreen")
         AXUIElementSetAttributeValue(win, "AXFullScreen" as CFString, isFull ? kCFBooleanFalse : kCFBooleanTrue)
@@ -118,6 +123,7 @@ enum WindowActions {
 
     /// Yeni pencere: uygulamayı öne alıp ⌘N gönderir (uygulama destekliyorsa yeni pencere açılır).
     static func newWindow(pid: pid_t) {
+        if debugLogging { dlog("İŞLEM YENİ PENCERE (⌘N) → \(appName(pid))") }
         guard let app = NSRunningApplication(processIdentifier: pid) else { return }
         if app.isHidden { app.unhide() }
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
@@ -139,8 +145,12 @@ struct WindowControls: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            CtrlButton(symbol: "plus", help: "Yeni pencere", action: onNew)
+        // Düğmeler arasında yeterli boşluk: yanlışlıkla komşu düğmeye basılmasın.
+        HStack(spacing: 7) {
+            // "Yeni pencere" düğmesi menüden gizlenebilir (varsayılan: görünür).
+            if UserDefaults.standard.object(forKey: "showNewWindowButton") as? Bool ?? true {
+                CtrlButton(symbol: "plus", help: "Yeni pencere", action: onNew)
+            }
             CtrlButton(symbol: "minus", help: "Küçült", action: onMinimize)
             if middleMode != "full" {
                 CtrlButton(symbol: "rectangle.inset.filled", help: "Ekrana yerleştir", action: onFill)
@@ -318,5 +328,35 @@ enum Spaces {
         guard let arr = CGSCopySpacesForWindows(connection, 0x7 /* tüm masaüstleri */, [NSNumber(value: id)] as CFArray)?
                 .takeRetainedValue() as? [NSNumber] else { return [] }
         return arr.map(\.uint64Value)
+    }
+}
+
+
+func appName(_ pid: pid_t) -> String { NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)" }
+
+/// Kayıt modu (defaults write local.hexdock debugLog -bool true): her saniye tüm uygulamaların pencerelerini sayar,
+/// yeni bir pencere belirince hangi uygulamada açıldığını yazar. Böylece HexDock'un o anda ne yaptığı
+/// (hemen üstündeki "İŞLEM" satırları) ile karşılaştırılabilir. Yalnızca okur.
+@MainActor
+enum WindowWatch {
+    static var known: [CGWindowID: String] = [:]
+    static var timer: Timer?
+    static func start() {
+        guard debugLogging, timer == nil else { return }
+        snapshot(log: false)
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { snapshot(log: true) }
+        }
+    }
+    static func snapshot(log: Bool) {
+        var now: [CGWindowID: String] = [:]
+        for w in WindowFinder.allSpaces() {
+            now[w.id] = "\(appName(w.pid)) \"\(w.name)\" \(Int(w.bounds.width))×\(Int(w.bounds.height)) ekranda=\(w.onScreen)"
+        }
+        if log {
+            for (id, d) in now where known[id] == nil { dlog("PENCERE AÇILDI #\(id) \(d)") }
+            for (id, d) in known where now[id] == nil { dlog("pencere kapandı #\(id) \(d)") }
+        }
+        known = now
     }
 }

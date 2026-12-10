@@ -3,7 +3,8 @@ set -e
 cd "$(dirname "$0")"
 APP=build/HexDock.app
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 swiftc -O -swift-version 5 main.swift NowPlaying.swift Switcher.swift WindowActions.swift SelfTest.swift -o "$APP/Contents/MacOS/HexDock"
 strip -x "$APP/Contents/MacOS/HexDock"   # hata ayıklama sembollerini at (daha küçük dosya)
 cp Info.plist "$APP/Contents/Info.plist"
@@ -17,6 +18,7 @@ else
   SIGN=(--sign -)
 fi
 codesign --force "${SIGN[@]}" "$APP"
+[[ "${1:-}" == "--no-install" ]] && { echo "Derlendi: $(pwd)/$APP"; exit 0; }
 # Uygulamalar klasörüne kur
 pkill -x HexDock || true
 rm -rf /Applications/HexDock.app /Applications/DockPeek.app

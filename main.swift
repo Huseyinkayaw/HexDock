@@ -20,7 +20,7 @@ enum Layout {
     static let outerPad: CGFloat = 12
     static let headerH: CGFloat = 16
     static let headerGap: CGFloat = 8
-    static let footerH: CGFloat = 18
+    static let footerH: CGFloat = 20
     static let footerGap: CGFloat = 6
     static func thumbW(aspect: CGFloat) -> CGFloat {
         min(maxThumbW, max(minThumbW, (thumbH * aspect).rounded()))
@@ -200,8 +200,8 @@ struct CtrlButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 8, weight: .bold))
-                .frame(width: 18, height: 18)
+                .font(.system(size: 9, weight: .bold))
+                .frame(width: 20, height: 20)
                 .foregroundStyle(hover ? Color.white : Color.secondary)
                 .background(
                     Circle().fill(hover ? (destructive ? Color.red : Color.accentColor)
@@ -281,6 +281,7 @@ final class Controller {
 
     func start() {
         setTickInterval(Self.slowTick)
+        WindowWatch.start()
 
         // Dock'a tıklanınca önizlemeyi kapat.
         NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
@@ -337,6 +338,8 @@ final class Controller {
     }
 
     var lastTick: CFTimeInterval = 0
+    var lastDockRefreshAt: CFTimeInterval = 0
+    var requestDockRefresh: (() -> Void)?
     // Uyarlanır hız: fare Dock'a yakınken saniyede 20 kontrol (hızlı tepki), uzaktayken 4 (pil dostu).
     static let fastTick: TimeInterval = 0.05
     static let slowTick: TimeInterval = 0.25
@@ -369,6 +372,8 @@ final class Controller {
         let nearDock = dockRect.map { $0.insetBy(dx: -20, dy: -40).contains(mouse) } ?? true
         // Dock'a yaklaşırken (biraz daha geniş alan) hızlı moda geç.
         let approaching = dockRect.map { $0.insetBy(dx: -60, dy: -160).contains(mouse) } ?? true
+        // Fare Dock'a yaklaşınca Dock'un konumunu tazele (en fazla saniyede bir).
+        if approaching && lastTick - lastDockRefreshAt > 1 { lastDockRefreshAt = lastTick; requestDockRefresh?() }
         setTickInterval(approaching || currentPID != nil || panel.isVisible ? Self.fastTick : Self.slowTick)
         if currentPID == nil && !nearDock { return }   // boşta: hiçbir şey yapma
         if nearDock, let (app, rect) = dockItemUnderMouse(), app.processIdentifier != getpid() {
@@ -473,6 +478,7 @@ final class Controller {
 
     func focus(_ item: WinItem) {
         guard let pid = currentPID, let app = NSRunningApplication(processIdentifier: pid) else { return }
+        if debugLogging { dlog("İŞLEM önizlemeden öne getir → \(appName(pid)) \"\(item.title)\" küçük=\(item.minimized) diğerMasaüstü=\(item.otherSpace)") }
         if item.minimized {
             AXUIElementSetAttributeValue(item.ax, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }
@@ -570,6 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var axItem: NSMenuItem!
     var screenItem: NSMenuItem!
     var quitItem: NSMenuItem!
+    var newWinItem: NSMenuItem!
     var spotifyItem: NSMenuItem!
     var loginItem: NSMenuItem!
     var fullItem: NSMenuItem!
@@ -623,8 +630,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         gapItem.submenu = gapMenu
         menu.addItem(gapItem)
         quitItem = item("Önizlemede × uygulamadan çıksın", #selector(toggleQuit))
+        newWinItem = item("Önizlemede yeni pencere düğmesi", #selector(toggleNewWindowButton))
         menu.addItem(fullItem)
         menu.addItem(quitItem)
+        menu.addItem(newWinItem)
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem.sectionHeader(title: "Pencere değiştirici"))
@@ -661,18 +670,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.start()
         nowPlaying.start()
         switcher.start()
-        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let dock = currentDockFrame()
-                self.controller.dockRect = dock
-                self.controller.axTrusted = AXIsProcessTrusted()
-                self.nowPlaying.update(dock: dock)
+        // Dock'un yeri neredeyse hiç değişmez; her saniye Dock'a AX sorgusu göndermek boşta en çok işlemci
+        // harcayan işti. Artık yalnızca bir şey değişince (uygulama açılıp kapanınca, ekran ayarı değişince,
+        // fare Dock'a yaklaşınca) ve yedek olarak 5 saniyede bir yenilenir.
+        controller.requestDockRefresh = { [weak self] in self?.refreshDock() }
+        let t = Timer(timeInterval: 5.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshDock() }
+        }
+        t.tolerance = 1.0
+        RunLoop.main.add(t, forMode: .common)
+        let ws = NSWorkspace.shared.notificationCenter
+        for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                // Dock simgesi eklenip çıkarılırken kısa bir animasyon var: bittikten sonra da bir kez bak.
+                MainActor.assumeIsolated { self?.refreshDock() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { self?.refreshDock() } }
             }
         }
-        t.tolerance = 0.2
-        RunLoop.main.add(t, forMode: .common)
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshDock() }
+        }
+        refreshDock()
         dlog("launch ax=\(AXIsProcessTrusted()) screen=\(CGPreflightScreenCaptureAccess())")
+    }
+
+    var lastDockRefresh: CFTimeInterval = 0
+    func refreshDock() {
+        lastDockRefresh = CACurrentMediaTime()
+        let dock = currentDockFrame()
+        controller.dockRect = dock
+        controller.axTrusted = AXIsProcessTrusted()
+        nowPlaying.update(dock: dock)
     }
 
     func item(_ title: String, _ sel: Selector, key: String = "") -> NSMenuItem {
@@ -684,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Menü her açıldığında izin durumunu göster (✓ verildi / ✗ verilmedi).
     func menuWillOpen(_ menu: NSMenu) {
         quitItem.state = UserDefaults.standard.bool(forKey: "closeQuitsApp") ? .on : .off
+        newWinItem.state = (UserDefaults.standard.object(forKey: "showNewWindowButton") as? Bool ?? true) ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         spotifyItem.state = UserDefaults.standard.bool(forKey: "spotifyDisabled") ? .off : .on
         artItem.state = UserDefaults.standard.bool(forKey: "spotifyArtwork") ? .on : .off
@@ -751,6 +780,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let d = UserDefaults.standard
         d.set(!d.bool(forKey: "spotifyDisabled"), forKey: "spotifyDisabled")
         nowPlaying.update(dock: controller.dockRect)   // hemen uygula
+    }
+
+    @objc func toggleNewWindowButton() {
+        let d = UserDefaults.standard
+        d.set(!(d.object(forKey: "showNewWindowButton") as? Bool ?? true), forKey: "showNewWindowButton")
     }
 
     @objc func toggleQuit() {
