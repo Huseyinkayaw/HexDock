@@ -170,3 +170,93 @@ enum SelfTest {
         print(text)
     }
 }
+
+// Üzerine gelme testi: `open -n HexDock.app --args --hovertest` — gerçek imleci oynatmaz, fare konumunu taklit eder.
+// Önizlemenin açılma/kapanma gecikmesini ve en uzun kontrol süresini ölçer; hiçbir pencereye dokunmaz.
+@MainActor
+enum HoverTest {
+    static func log(_ s: String) { print(s); fflush(stdout) }
+
+    static func dockItems() -> [(String, CGRect)] {
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier,
+              let primary = NSScreen.screens.first,
+              let list = (axValue(AXUIElementCreateApplication(pid), kAXChildrenAttribute) as? [AXUIElement])?.first,
+              let items = axValue(list, kAXChildrenAttribute) as? [AXUIElement] else { return [] }
+        return items.compactMap { el in
+            guard axString(el, kAXSubroleAttribute) == "AXApplicationDockItem",
+                  let url = axValue(el, kAXURLAttribute) as? URL,
+                  NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path }),
+                  let p = axPoint(el, kAXPositionAttribute), let sz = axSize(el, kAXSizeAttribute) else { return nil }
+            return (axString(el, kAXTitleAttribute) ?? "?",
+                    CGRect(x: p.x, y: primary.frame.height - p.y - sz.height, width: sz.width, height: sz.height))
+        }
+    }
+
+    /// `cond` sağlanana kadar bekler; geçen süreyi (ms) verir, 3 sn'de olmazsa nil.
+    static func wait(_ cond: @escaping () -> Bool, _ done: @escaping (Double?) -> Void) {
+        let t0 = CACurrentMediaTime()
+        func poll() {
+            if cond() { done((CACurrentMediaTime() - t0) * 1000); return }
+            if CACurrentMediaTime() - t0 > 3 { done(nil); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { MainActor.assumeIsolated { poll() } }
+        }
+        poll()
+    }
+    static func after(_ s: Double, _ f: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { MainActor.assumeIsolated { f() } }
+    }
+    static func ms(_ v: Double?) -> String { v.map { String(format: "%.0f ms", $0) } ?? "3 sn içinde OLMADI" }
+
+    static func run(_ c: Controller) {
+        guard let dock = c.dockRect, let screen = NSScreen.screens.first else { log("Dock bulunamadı"); exit(1) }
+        let far = CGPoint(x: screen.frame.midX, y: screen.frame.midY)
+        let parked = CGPoint(x: dock.midX, y: dock.maxY + 100)   // Dock'un üstünde, hareketsiz (yazı yazarken gibi)
+        let items = dockItems().filter { !$0.0.contains("HexDock") }
+        log("Dock öğeleri (açık uygulama): \(items.map(\.0).joined(separator: ", "))")
+        var queue = Array(items.prefix(5))
+        c.fakeMouse = far
+        func next() {
+            guard !queue.isEmpty else {
+                log(String(format: "En uzun tek kontrol: %.0f ms", c.maxTickMs))
+                exit(0)
+            }
+            let (name, r) = queue.removeFirst()
+            c.fakeMouse = parked
+            after(1.5) {   // hareketsiz bekleme → yavaş mod
+                c.fakeMouse = CGPoint(x: r.midX, y: r.midY)
+                wait({ c.panel.isVisible }) { open in
+                    after(0.8) {
+                        // Simgeden önizlemeye çık: aradaki boşlukta ve önizlemenin üstünde açık kalmalı
+                        let p = c.panel.frame
+                        c.fakeMouse = CGPoint(x: r.midX, y: (r.maxY + p.minY) / 2)
+                        after(0.25) {
+                        let gapOK = c.panel.isVisible
+                        c.fakeMouse = CGPoint(x: p.midX, y: p.midY)
+                        after(0.5) {
+                        let panelOK = c.panel.isVisible
+                        log("\(name): boşlukta açık \(gapOK ? "✓" : "✗") · önizleme üstünde açık \(panelOK ? "✓" : "✗")")
+                        // Önizlemeden masaüstüne doğru uzaklaş
+                        c.fakeMouse = far
+                        wait({ !c.panel.isVisible }) { close in
+                            c.fakeMouse = CGPoint(x: r.midX, y: r.midY)
+                            wait({ c.panel.isVisible }) { _ in
+                                after(0.5) {
+                                    // Dock'un hemen yanına (öğe yok) kay
+                                    c.fakeMouse = CGPoint(x: dock.maxX + 30, y: r.midY)
+                                    wait({ !c.panel.isVisible }) { side in
+                                        log("\(name): açılma \(ms(open)) · uzaklaşınca kapanma \(ms(close)) · Dock yanına kayınca kapanma \(ms(side))")
+                                        c.fakeMouse = far
+                                        after(0.5) { next() }
+                                    }
+                                }
+                            }
+                        }
+                        }
+                        }
+                    }
+                }
+            }
+        }
+        next()
+    }
+}

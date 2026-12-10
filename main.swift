@@ -309,7 +309,7 @@ final class Controller {
 
     func dockItemUnderMouse() -> (NSRunningApplication, CGRect)? {
         guard let dockPID, let primary = NSScreen.screens.first else { return nil }
-        let loc = NSEvent.mouseLocation
+        let loc = mouseLocation
         var found: AXUIElement?
         let err = AXUIElementCopyElementAtPosition(systemWide, Float(loc.x), Float(primary.frame.height - loc.y), &found)
         guard err == .success, let el = found else { noteHover("no element (AX error \(err.rawValue))"); return nil }
@@ -338,6 +338,10 @@ final class Controller {
     }
 
     var lastTick: CFTimeInterval = 0
+    /// Yalnızca --hovertest: gerçek imleci oynatmadan fare konumu taklit edilir.
+    var fakeMouse: CGPoint?
+    var mouseLocation: CGPoint { fakeMouse ?? NSEvent.mouseLocation }
+    var maxTickMs: Double = 0
     var lastMouse = CGPoint(x: -1, y: -1)
     var mouseStillSince: CFTimeInterval = 0
     var lastDockRefreshAt: CFTimeInterval = 0
@@ -345,6 +349,9 @@ final class Controller {
     // Uyarlanır hız: fare Dock'a yakınken saniyede 20 kontrol (hızlı tepki), uzaktayken 4 (pil dostu).
     static let fastTick: TimeInterval = 0.05
     static let slowTick: TimeInterval = 0.25
+    /// Fare Dock bölgesinde ama hareketsizken: kıpırdayınca en geç 0,1 sn'de fark edilsin.
+    static let nearTick: TimeInterval = 0.1
+    var wasApproaching = false
     var tickInterval: TimeInterval = 0
 
     func setTickInterval(_ i: TimeInterval) {
@@ -352,7 +359,12 @@ final class Controller {
         tickInterval = i
         timer?.invalidate()
         let t = Timer(timeInterval: i, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let t0 = CACurrentMediaTime()
+                self.tick()
+                self.maxTickMs = max(self.maxTickMs, (CACurrentMediaTime() - t0) * 1000)
+            }
         }
         t.tolerance = i * 0.2
         RunLoop.main.add(t, forMode: .common)
@@ -364,7 +376,7 @@ final class Controller {
 
     func tick() {
         lastTick = CACurrentMediaTime()
-        let mouse = NSEvent.mouseLocation
+        let mouse = mouseLocation
         if panel.isVisible && panel.frame.insetBy(dx: -4, dy: -4).contains(mouse) {
             lastInside = Date()
             return
@@ -378,9 +390,14 @@ final class Controller {
         // sorgusuna gerek yok; kıpırdadığı ilk kontrolde (en geç 0,25 sn) yeniden hızlanır.
         if mouse != lastMouse { lastMouse = mouse; mouseStillSince = lastTick }
         let idleMouse = lastTick - mouseStillSince > 0.5
-        // Fare Dock'a yaklaşınca Dock'un konumunu tazele (en fazla saniyede bir).
-        if approaching && !idleMouse && lastTick - lastDockRefreshAt > 1 { lastDockRefreshAt = lastTick; requestDockRefresh?() }
-        setTickInterval((approaching && !idleMouse) || currentPID != nil || panel.isVisible ? Self.fastTick : Self.slowTick)
+        // Dock'un konumunu fare bölgeye girerken tazele (her saniye değil: AX sorgusu ~30 ms sürüyor ve
+        // bu sırada önizleme tepki veremiyor). Bölgede hareket sürerse en fazla 3 sn'de bir.
+        if approaching && !idleMouse && currentPID == nil && (!wasApproaching || lastTick - lastDockRefreshAt > 3) {
+            lastDockRefreshAt = lastTick; requestDockRefresh?()
+        }
+        wasApproaching = approaching
+        setTickInterval((approaching && !idleMouse) || currentPID != nil || panel.isVisible ? Self.fastTick
+                        : approaching ? Self.nearTick : Self.slowTick)
         if currentPID == nil && !nearDock { return }   // boşta: hiçbir şey yapma
         if nearDock, let (app, rect) = dockItemUnderMouse(), app.processIdentifier != getpid() {
             let pid = app.processIdentifier
@@ -395,7 +412,11 @@ final class Controller {
             return
         }
         suppressedPID = nil
-        if currentPID != nil && Date().timeIntervalSince(lastInside) > 0.35 { hide() }
+        guard currentPID != nil else { return }
+        // Simgeden önizlemeye giderken aradaki boşlukta ya da Dock'un üzerinde kısa bir tolerans tanı;
+        // başka yöne (masaüstüne, yana) çekilince hemen kapan.
+        let grace = inHoverCorridor(mouse) ? 0.35 : 0.06
+        if Date().timeIntervalSince(lastInside) > grace { hide() }
     }
 
     // MARK: Göster / gizle
@@ -424,6 +445,23 @@ final class Controller {
         panel.orderFrontRegardless()
         panel.invalidateShadow()
         captureThumbnails(ids: items.map(\.id), token: token)
+    }
+
+    /// Önizleme + simge ile önizleme arasındaki şerit + Dock'un kendisi.
+    func inHoverCorridor(_ m: CGPoint) -> Bool {
+        if let d = dockRect, d.insetBy(dx: 0, dy: -4).contains(m) { return true }
+        guard panel.isVisible else { return false }
+        let p = panel.frame, it = lastItemRect
+        if p.insetBy(dx: -6, dy: -6).contains(m) { return true }
+        let strip: CGRect
+        if p.minY >= it.midY {        // önizleme üstte (Dock altta)
+            strip = CGRect(x: it.minX, y: it.minY, width: it.width, height: p.minY - it.minY + 2)
+        } else if p.minX >= it.midX { // önizleme sağda (Dock solda)
+            strip = CGRect(x: it.minX, y: it.minY, width: p.minX - it.minX + 2, height: it.height)
+        } else {                      // önizleme solda (Dock sağda)
+            strip = CGRect(x: p.maxX - 2, y: it.minY, width: it.maxX - p.maxX + 2, height: it.height)
+        }
+        return strip.insetBy(dx: -6, dy: 0).contains(m)
     }
 
     func hide() {
@@ -593,6 +631,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Donmuş bir uygulamayı sorgularken en fazla 0,5 sn bekle (varsayılan 6 sn).
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+        if CommandLine.arguments.contains("--hovertest") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { HoverTest.run(self.controller) } }
+        }
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
         if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
