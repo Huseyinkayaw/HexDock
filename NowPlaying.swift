@@ -1,5 +1,6 @@
 // Spotify "şimdi çalıyor" kutusu — ekranın en sağında, Dock ile aynı hizada ve aynı camla.
 import Cocoa
+import ScriptingBridge
 import SwiftUI
 import ApplicationServices
 
@@ -287,7 +288,7 @@ final class NowPlayingController {
         if active.app != nil { return }
         let running = Player.allCases.filter { $0.app != nil }
         guard let first = running.first else { return }
-        active = running.first(where: { runScript("return player state as string", on: $0) == "playing" }) ?? first
+        active = running.first(where: { state($0) == .playing }) ?? first
         model.artURL = ""
         refreshFromScript()
     }
@@ -322,29 +323,54 @@ final class NowPlayingController {
 
     // MARK: AppleScript (Otomasyon izni ister: "HexDock, Spotify'ı / Müzik'i denetlemek istiyor")
 
-    /// Derlenmiş betikler: her çağrıda yeniden derlemek (OSACompile) işlemciyi boşuna yoruyordu.
-    private var compiled: [String: NSAppleScript] = [:]
+    // Oynatıcılarla ScriptingBridge üzerinden doğrudan Apple Event ile konuşulur. Önceden AppleScript kaynağı
+    // derleniyordu: macOS her derlemede betiği zararlı yazılım taramasından (XProtect) geçiriyor ve bunun kural
+    // tablosu bellekte ~13 MB yer tutuyordu. İzin aynı: "HexDock, Spotify'ı / Müzik'i denetlemek istiyor".
+    private var bridges: [Player: SBApplication] = [:]
 
-    func runDescriptor(_ body: String, on player: Player) -> NSAppleEventDescriptor? {
-        guard player.app != nil else { return nil }   // oynatıcı kapalıysa onu açmasın
-        var err: NSDictionary?
-        let source = "tell application id \"\(player.rawValue)\"\n\(body)\nend tell"
-        let script: NSAppleScript
-        if let c = compiled[source] { script = c } else {
-            guard let c = NSAppleScript(source: source) else { return nil }
-            c.compileAndReturnError(nil)
-            // Ses düzeyi gibi değişken değerli komutlar önbelleği şişirmesin.
-            if compiled.count < 32 { compiled[source] = c }
-            script = c
-        }
-        let result = script.executeAndReturnError(&err)
-        if let err, debugLogging { dlog("applescript error (\(player.name)): \(err[NSAppleScript.errorNumber] ?? "?") \(err[NSAppleScript.errorMessage] ?? "")") }
-        return result
+    /// Oynatıcı açıksa köprüsü; kapalıysa nil (bir komut onu açmasın).
+    func bridge(_ player: Player) -> SBApplication? {
+        guard player.app != nil else { return nil }
+        if let b = bridges[player] { return b }
+        guard let b = SBApplication(bundleIdentifier: player.rawValue) else { return nil }
+        bridges[player] = b
+        return b
     }
 
-    @discardableResult
-    func runScript(_ body: String, on player: Player? = nil) -> String? {
-        runDescriptor(body, on: player ?? active)?.stringValue
+    private static func fourCC(_ s: String) -> UInt32 { s.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+    private static let statePlaying = fourCC("kPSP")
+    private static let stateStopped = fourCC("kPSS")
+
+    enum State { case playing, paused, stopped }
+    func state(_ player: Player) -> State? {
+        guard let n = bridge(player)?.value(forKey: "playerState") as? NSNumber else { return nil }
+        switch n.uint32Value {
+        case Self.statePlaying: return .playing
+        case Self.stateStopped: return .stopped
+        default: return .paused
+        }
+    }
+
+    /// Çalan parça (oynatıcı durmuşsa nil).
+    func currentTrack(_ player: Player) -> SBObject? {
+        guard let s = state(player), s != .stopped else { return nil }
+        return bridge(player)?.value(forKey: "currentTrack") as? SBObject
+    }
+
+    func volume(_ player: Player) -> Int? { (bridge(player)?.value(forKey: "soundVolume") as? NSNumber)?.intValue }
+    func setVolume(_ v: Int, _ player: Player) { bridge(player)?.setValue(v, forKey: "soundVolume") }
+
+    /// "playpause", "next track", "previous track"
+    func send(_ cmd: String, to player: Player) {
+        let sel: String
+        switch cmd {
+        case "playpause": sel = "playpause"
+        case "next track": sel = "nextTrack"
+        case "previous track": sel = "previousTrack"
+        default: return
+        }
+        guard let b = bridge(player), b.responds(to: NSSelectorFromString(sel)) else { return }
+        b.perform(NSSelectorFromString(sel))
     }
 
     func command(_ cmd: String) {
@@ -354,7 +380,7 @@ final class NowPlayingController {
         if cmd == "playpause" { model.playing.toggle() }   // anında tepki; bildirim gelince doğrulanır
         if status == noErr {
             // İzin var: komut doğrudan doğru oynatıcıya gider.
-            runScript(cmd, on: player)
+            send(cmd, to: player)
         } else {
             // İzin yok/henüz sorulmadı: klavyedeki medya tuşlarını taklit et (izin gerektirmez).
             switch cmd {
@@ -421,7 +447,7 @@ final class NowPlayingController {
                 guard let self, let v = self.pendingVolume else { return }
                 self.pendingVolume = nil
                 self.lastVolumeSend = Date()
-                self.runScript("set sound volume to \(Int((v * 100).rounded()))")
+                self.setVolume(Int((v * 100).rounded()), self.active)
             }
         }
         volumeWork = work
@@ -435,21 +461,19 @@ final class NowPlayingController {
         guard force || now.timeIntervalSince(lastVolumeRead) > 2, now.timeIntervalSince(volumeEditedAt) > 1.5,
               Self.automationStatus(active, ask: false) == noErr else { return }
         lastVolumeRead = now
-        if let s = runScript("return sound volume as string"), let n = Double(s) { model.volume = n / 100 }
+        if let n = volume(active) { model.volume = Double(n) / 100 }
     }
 
     func refreshFromScript() {
         model.playerName = active.name
         model.appIcon = active.app?.icon
         refreshVolume(force: true)
-        guard let out = runScript("""
-            if player state is stopped then return ""
-            return (name of current track) & "\\n" & (artist of current track) & "\\n" & (player state as string)
-            """) else { return }
-        let parts = out.components(separatedBy: "\n")
-        model.title = parts.first ?? ""
-        model.artist = parts.count > 1 ? parts[1] : ""
-        model.playing = parts.count > 2 && parts[2] == "playing"
+        guard let st = state(active) else { return }
+        let track = st == .stopped ? nil : currentTrack(active)
+        model.title = track?.value(forKey: "name") as? String ?? ""
+        model.artist = track?.value(forKey: "artist") as? String ?? ""
+        model.playing = st == .playing
+        if debugLogging { dlog("oynatıcı (\(active.name)): durum=\(st) parça=\(model.title.isEmpty ? "-" : "var") sanatçı=\(model.artist.isEmpty ? "-" : "var") ses=\(volume(active).map(String.init) ?? "-")") }
         refreshArtwork()
     }
 
@@ -473,7 +497,7 @@ final class NowPlayingController {
                 model.artURL = ""; model.art = nil; return
             }
             guard !model.title.isEmpty,
-                  let url = runScript("if player state is stopped then return \"\"\nreturn artwork url of current track"),
+                  let url = currentTrack(.spotify)?.value(forKey: "artworkUrl") as? String,
                   !url.isEmpty, url != model.artURL else { return }
             model.artURL = url
             // Yalnızca https ve yalnızca Spotify'ın kendi görsel sunucuları; başka hiçbir adrese istek atılmaz.
@@ -493,12 +517,10 @@ final class NowPlayingController {
             let key = "music:\(model.title)|\(model.artist)"
             guard key != model.artURL else { return }
             model.artURL = key
-            let desc = runDescriptor("""
-                if player state is stopped then return ""
-                if (count of artworks of current track) is 0 then return ""
-                return data of artwork 1 of current track
-                """, on: .music)
-            let data = desc.flatMap { $0.descriptorType == typeUnicodeText ? nil : $0.data }
+            let artworks = currentTrack(.music)?.value(forKey: "artworks") as? SBElementArray
+            let first = (artworks?.count ?? 0) > 0 ? artworks?.object(at: 0) as? SBObject : nil
+            var data = first?.value(forKey: "rawData") as? Data
+            if data == nil, let img = first?.value(forKey: "data") as? NSImage { data = img.tiffRepresentation }
             model.art = Self.thumbnail(data)
         }
     }

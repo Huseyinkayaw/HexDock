@@ -338,6 +338,8 @@ final class Controller {
     }
 
     var lastTick: CFTimeInterval = 0
+    var lastMouse = CGPoint(x: -1, y: -1)
+    var mouseStillSince: CFTimeInterval = 0
     var lastDockRefreshAt: CFTimeInterval = 0
     var requestDockRefresh: (() -> Void)?
     // Uyarlanır hız: fare Dock'a yakınken saniyede 20 kontrol (hızlı tepki), uzaktayken 4 (pil dostu).
@@ -372,9 +374,13 @@ final class Controller {
         let nearDock = dockRect.map { $0.insetBy(dx: -20, dy: -40).contains(mouse) } ?? true
         // Dock'a yaklaşırken (biraz daha geniş alan) hızlı moda geç.
         let approaching = dockRect.map { $0.insetBy(dx: -60, dy: -160).contains(mouse) } ?? true
+        // Fare Dock'un yakınında ama yarım saniyedir kıpırdamıyorsa (ör. yazı yazılırken) hızlı moda ve Dock
+        // sorgusuna gerek yok; kıpırdadığı ilk kontrolde (en geç 0,25 sn) yeniden hızlanır.
+        if mouse != lastMouse { lastMouse = mouse; mouseStillSince = lastTick }
+        let idleMouse = lastTick - mouseStillSince > 0.5
         // Fare Dock'a yaklaşınca Dock'un konumunu tazele (en fazla saniyede bir).
-        if approaching && lastTick - lastDockRefreshAt > 1 { lastDockRefreshAt = lastTick; requestDockRefresh?() }
-        setTickInterval(approaching || currentPID != nil || panel.isVisible ? Self.fastTick : Self.slowTick)
+        if approaching && !idleMouse && lastTick - lastDockRefreshAt > 1 { lastDockRefreshAt = lastTick; requestDockRefresh?() }
+        setTickInterval((approaching && !idleMouse) || currentPID != nil || panel.isVisible ? Self.fastTick : Self.slowTick)
         if currentPID == nil && !nearDock { return }   // boşta: hiçbir şey yapma
         if nearDock, let (app, rect) = dockItemUnderMouse(), app.processIdentifier != getpid() {
             let pid = app.processIdentifier

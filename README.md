@@ -23,7 +23,7 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexDock.app
 ```
 
-SHA-256 of the DMG: `9d0da87c45befa8a8b2dce1e639fad42216a67baafdd59788ee34758592d3219`
+SHA-256 of the DMG: `7ca8a76128b75ae0b3c01247b22c57fef7f09a82416e16fee313e5ba6fc5140f`
 
 Updates are signed with the same identity, so the permissions you granted stay in place after updating.
 
@@ -37,6 +37,14 @@ Updates are signed with the same identity, so the permissions you granted stay i
 **Window switcher:**
 
 ![HexDock window switcher](docs/switcher.png)
+
+## Lightweight
+- Memory: about 25 MB in the background.
+- CPU while idle: about 0.1–0.3%. It checks the mouse 4 times a second, and 20 times a second only while the pointer moves near the Dock or a preview is open.
+- The now-playing card talks to Spotify / Music directly via Apple Events, without compiling AppleScript each time.
+- Writes nothing to disk while idle.
+
+Measured on an Apple Silicon Mac with macOS’s own per-process counters (the “Memory” column in Activity Monitor).
 
 ## Privacy & security
 - Makes no network connections by default. Spotify album covers are **off by default** (the Spotify icon is shown instead). If you turn on *“Download Spotify covers from the internet”* in the menu, covers are fetched over HTTPS only from Spotify's own image servers (no cookies, no disk cache). Apple Music covers are always read locally.
@@ -73,7 +81,7 @@ Requirements: macOS 26+, Apple Silicon, Xcode Command Line Tools.
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexDock.app`
 
-DMG SHA-256: `9d0da87c45befa8a8b2dce1e639fad42216a67baafdd59788ee34758592d3219`
+DMG SHA-256: `7ca8a76128b75ae0b3c01247b22c57fef7f09a82416e16fee313e5ba6fc5140f`
 
 Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden sonra da korunur.
 
@@ -83,6 +91,14 @@ Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden so
 - Kısayolla açılan **pencere değiştirici** (özel kısayol atanabilir); Windows'taki Alt+Tab gibi tam ekran oyunlardan da çıkmayı sağlar — görüntüsü yukarıda
 - Spotify ve Müzik için sağ alt köşede, Dock ile hizalı **şu an çalan** kartı: önceki / oynat-duraklat / sonraki ve oynatıcının kendi sesini ayarlayan kısa bir ses çizgisi
 - Dock'a mesafe, büyütme düğmesi gibi görünüm ayarları
+
+**Hafiflik**
+- Bellek: arka planda yaklaşık 25 MB.
+- Boştayken işlemci: yaklaşık %0,1–0,3. Fareyi saniyede 4 kez kontrol eder; saniyede 20 kez yalnızca imleç Dock'un yakınında hareket ederken ya da bir önizleme açıkken.
+- Çalan müzik kartı Spotify / Müzik ile her seferinde AppleScript derlemeden, doğrudan Apple Event ile konuşur.
+- Boştayken diske hiçbir şey yazmaz.
+
+Apple Silicon bir Mac'te macOS'un işlem başına sayaçlarıyla ölçülmüştür (Etkinlik Monitörü'ndeki “Bellek” sütunu).
 
 **Gizlilik ve güvenlik**
 - Varsayılan olarak internete bağlanmaz. Spotify albüm kapakları **varsayılan olarak kapalıdır** (yerine Spotify simgesi gösterilir). Menüden *“Spotify kapaklarını internetten indir”* açılırsa kapaklar HTTPS ile yalnızca Spotify'ın kendi görsel sunucularından alınır (çerez ve disk önbelleği yok). Apple Music kapakları her zaman yerelden okunur.
