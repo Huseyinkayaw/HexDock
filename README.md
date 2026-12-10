@@ -1,6 +1,10 @@
-# HexDock
+<p align="center"><img src="docs/icon.png" width="128" height="128" alt="HexDock icon"></p>
 
-A macOS menu bar app that shows **live window previews** when you hover over Dock icons.
+<h1 align="center">HexDock</h1>
+
+<p align="center">A macOS menu bar app that shows <b>live window previews</b> when you hover over Dock icons.</p>
+
+<p align="center"><a href="https://github.com/Huseyinkayaw/HexDock/raw/main/release/HexDock.dmg"><b>⬇ Download HexDock.dmg</b></a> &nbsp;·&nbsp; macOS 26+ &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; Free &amp; open source &nbsp;·&nbsp; <a href="#türkçe">Türkçe</a></p>
 
 ![HexDock](docs/screenshot.png)
 
@@ -11,7 +15,7 @@ Requires macOS 26+ on an Apple Silicon Mac (M1 or later).
 2. Open the DMG and drag **HexDock** into the **Applications** folder.
 3. Open HexDock. Because the app is free and not notarized by Apple, macOS shows *"HexDock" Not Opened — Apple could not verify…*. Click **Done**.
 4. Open **System Settings → Privacy & Security**, scroll down to *"HexDock" was blocked…* and click **Open Anyway**, then enter your Mac password. You only need to do this once.
-5. When asked, allow **Accessibility** and **Screen Recording** in System Settings → Privacy & Security.
+5. When asked, allow **Accessibility** and **Screen Recording** in System Settings → Privacy & Security. The now-playing card may also ask for **Automation** so it can control Spotify / Music directly.
 
 Prefer Terminal? Steps 3–4 can be replaced with:
 
@@ -40,26 +44,32 @@ Updates are signed with the same identity, so the permissions you granted stay i
 - Debug logging is off by default.
 
 ## Build from source
-Requirements: macOS 26+, Xcode Command Line Tools.
+Requirements: macOS 26+, Apple Silicon, Xcode Command Line Tools.
 
 ```bash
-./build.sh   # build and install as /Applications/HexDock.app
+./build.sh               # build and install to /Applications
+./build.sh --no-install  # build only
+./release.sh             # build, verify the signature, create release/HexDock.dmg
 ```
-Needs **Accessibility** and **Screen Recording** permissions; the now-playing card also asks for **Automation** so it can control Spotify/Music directly and set their volume (menu bar icon → Permissions).
+
+## More Hex apps
+[HexNote](https://github.com/Huseyinkayaw/HexNote) · [HexClipboard](https://github.com/Huseyinkayaw/HexClipboard) · [HexShot](https://github.com/Huseyinkayaw/HexShot) · [HexCam](https://github.com/Huseyinkayaw/HexCam)
 
 ---
 
 ## Türkçe
 
-Dock ikonlarının üzerine gelince o uygulamanın **canlı pencere önizlemelerini** gösteren macOS menü çubuğu uygulaması.
+<p align="center">Dock ikonlarının üzerine gelince o uygulamanın <b>canlı pencere önizlemelerini</b> gösteren macOS menü çubuğu uygulaması.</p>
+
+<p align="center"><a href="https://github.com/Huseyinkayaw/HexDock/raw/main/release/HexDock.dmg"><b>⬇ HexDock.dmg dosyasını indirin</b></a> &nbsp;·&nbsp; macOS 26+ &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; Ücretsiz ve açık kaynak</p>
 
 **Kurulum ve ilk açılış** (macOS 26+, Apple Silicon / M1 ve üstü)
 
 1. **[⬇ HexDock.dmg dosyasını indirin](https://github.com/Huseyinkayaw/HexDock/raw/main/release/HexDock.dmg)**
-2. DMG'yi açın ve **HexDock**'i **Uygulamalar** klasörüne sürükleyin.
-3. HexDock'i açın. Uygulama ücretsiz olduğu ve Apple tarafından onaylanmadığı için macOS *"HexDock" Açılmadı — Apple … doğrulayamadı* uyarısı gösterir. **Bitti**'ye basın.
+2. DMG'yi açın ve **HexDock**'u **Uygulamalar** klasörüne sürükleyin.
+3. HexDock'u açın. Uygulama ücretsiz olduğu ve Apple tarafından onaylanmadığı için macOS *"HexDock" Açılmadı — Apple … doğrulayamadı* uyarısı gösterir. **Bitti**'ye basın.
 4. **Sistem Ayarları → Gizlilik ve Güvenlik**'i açın, aşağı inip *"HexDock" engellendi* satırındaki **Yine de Aç**'a tıklayın ve Mac şifrenizi girin. Bu yalnızca bir kez yapılır.
-5. İstendiğinde Sistem Ayarları → Gizlilik ve Güvenlik'ten **Erişilebilirlik** ve **Ekran Kaydı** izni verin.
+5. İstendiğinde Sistem Ayarları → Gizlilik ve Güvenlik'ten **Erişilebilirlik** ve **Ekran Kaydı** izni verin. Çalan müzik kartı, Spotify / Müzik'i doğrudan kontrol edebilmek için **Otomasyon** izni de isteyebilir.
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexDock.app`
 
@@ -79,4 +89,6 @@ Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden so
 - Klavye dinleyici yalnızca pencere değiştirici kısayoluna tepki verir; tuş vuruşları kaydedilmez.
 - Ayrıntılı kayıt (log) varsayılan olarak kapalıdır.
 
-**Kaynaktan derleme:** macOS 26+ ve Xcode Command Line Tools gerekir. `./build.sh` derler ve `/Applications/HexDock.app` olarak kurar. **Erişilebilirlik** ve **Ekran Kaydı** izinleri gerekir; şu an çalan kartının Spotify/Müzik'i doğrudan kontrol etmesi ve ses çizgisi için **Otomasyon** izni de istenir (menü çubuğu simgesi → İzinler).
+**Kaynaktan derleme:** macOS 26+, Apple Silicon ve Xcode Command Line Tools gerekir. `./build.sh` derler ve `/Applications`'a kurar; `./build.sh --no-install` yalnızca derler; `./release.sh` imzayı doğrular ve `release/HexDock.dmg` kurulum dosyasını üretir.
+
+**Diğer Hex uygulamaları:** [HexNote](https://github.com/Huseyinkayaw/HexNote) · [HexClipboard](https://github.com/Huseyinkayaw/HexClipboard) · [HexShot](https://github.com/Huseyinkayaw/HexShot) · [HexCam](https://github.com/Huseyinkayaw/HexCam)
