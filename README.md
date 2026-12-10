@@ -23,7 +23,7 @@ Prefer Terminal? Steps 3–4 can be replaced with:
 xattr -dr com.apple.quarantine /Applications/HexDock.app
 ```
 
-SHA-256 of the DMG: `582c19fddda5a96e4030e1e205f6303acdde34d46fd894b8064de9c669efa145`
+SHA-256 of the DMG: `9d0da87c45befa8a8b2dce1e639fad42216a67baafdd59788ee34758592d3219`
 
 Updates are signed with the same identity, so the permissions you granted stay in place after updating.
 
@@ -73,7 +73,7 @@ Requirements: macOS 26+, Apple Silicon, Xcode Command Line Tools.
 
 Terminal kullanıyorsanız 3–4. adımların yerine: `xattr -dr com.apple.quarantine /Applications/HexDock.app`
 
-DMG SHA-256: `582c19fddda5a96e4030e1e205f6303acdde34d46fd894b8064de9c669efa145`
+DMG SHA-256: `9d0da87c45befa8a8b2dce1e639fad42216a67baafdd59788ee34758592d3219`
 
 Güncellemeler aynı imzayla yayınlanır: verdiğiniz izinler güncellemeden sonra da korunur.
 

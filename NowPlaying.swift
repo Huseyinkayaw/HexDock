@@ -322,11 +322,22 @@ final class NowPlayingController {
 
     // MARK: AppleScript (Otomasyon izni ister: "HexDock, Spotify'ı / Müzik'i denetlemek istiyor")
 
+    /// Derlenmiş betikler: her çağrıda yeniden derlemek (OSACompile) işlemciyi boşuna yoruyordu.
+    private var compiled: [String: NSAppleScript] = [:]
+
     func runDescriptor(_ body: String, on player: Player) -> NSAppleEventDescriptor? {
         guard player.app != nil else { return nil }   // oynatıcı kapalıysa onu açmasın
         var err: NSDictionary?
-        let result = NSAppleScript(source: "tell application id \"\(player.rawValue)\"\n\(body)\nend tell")?
-            .executeAndReturnError(&err)
+        let source = "tell application id \"\(player.rawValue)\"\n\(body)\nend tell"
+        let script: NSAppleScript
+        if let c = compiled[source] { script = c } else {
+            guard let c = NSAppleScript(source: source) else { return nil }
+            c.compileAndReturnError(nil)
+            // Ses düzeyi gibi değişken değerli komutlar önbelleği şişirmesin.
+            if compiled.count < 32 { compiled[source] = c }
+            script = c
+        }
+        let result = script.executeAndReturnError(&err)
         if let err, debugLogging { dlog("applescript error (\(player.name)): \(err[NSAppleScript.errorNumber] ?? "?") \(err[NSAppleScript.errorMessage] ?? "")") }
         return result
     }
@@ -544,6 +555,8 @@ final class NowPlayingController {
             panel.orderFrontRegardless()
             refreshFromScript()
         }
-        refreshVolume()   // Spotify'ın kendi penceresinden değişen sesi çizgiye yansıt (2 sn'de bir)
+        // Spotify'ın kendi penceresinden değişen sesi çizgiye yansıt — yalnızca fare kartın yakınındayken
+        // (kimse bakmıyorken oynatıcıya boşuna sorgu gönderilmez).
+        if outer.insetBy(dx: -60, dy: -60).contains(NSEvent.mouseLocation) { refreshVolume() }
     }
 }
